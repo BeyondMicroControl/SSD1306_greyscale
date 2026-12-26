@@ -660,52 +660,77 @@ ${toHexLines(bytes2)}
     // Keep latest computed maps so buttons work in any order.
     let lastLevelMap = null;
     let lastBW = null;
+    let loadedImage = null;
+    let imageRequest = 0;
+
+    function invalidateConversion() {
+      lastBytes1 = lastBytes2 = lastCombined = null;
+      output.value = '';
+      document.getElementById('zrBtn').disabled = true;
+      document.getElementById('pbBtn').disabled = true;
+    }
+
+    function renderLoadedImage() {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctxOut1.fillStyle = '#000';
+      ctxOut1.fillRect(0, 0, canvasOut1.width, canvasOut1.height);
+      ctxOut2.fillStyle = '#000';
+      ctxOut2.fillRect(0, 0, canvasOut2.width, canvasOut2.height);
+      drawImageNoScale(loadedImage);
+      lastLevelMap = quantizeTo4LevelsAndGetMap();
+      lastBW = splitToTwoBW(lastLevelMap);
+    }
 
     // Events
     sizeSelect.addEventListener('change', () => {
       const { w, h } = parseWH(sizeSelect.value);
       resizeAllCanvases(w, h);
-      output.value = '';
       lastLevelMap = null;
       lastBW = null;
+      invalidateConversion();
+      if (loadedImage) renderLoadedImage();
     });
 
     imgInput.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      // Allow selecting the same file again, and ignore older asynchronous loads.
+      e.target.value = '';
+      const request = ++imageRequest;
+      loadedImage = null;
+      lastLevelMap = lastBW = null;
+      invalidateConversion();
+      resizeAllCanvases(canvas.width, canvas.height);
+      statusEl.textContent = 'Loading image...';
 
       const img = new Image();
       img.onload = () => {
-        // Clear to black, then draw image without scaling
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        ctxOut1.fillStyle = '#000'; ctxOut1.fillRect(0, 0, canvasOut1.width, canvasOut1.height);
-        ctxOut2.fillStyle = '#000'; ctxOut2.fillRect(0, 0, canvasOut2.width, canvasOut2.height);
-
-        drawImageNoScale(img);
-
-        // Auto-run quantize + split (like your original auto-binarize)
-        lastLevelMap = quantizeTo4LevelsAndGetMap();
-        lastBW = splitToTwoBW(lastLevelMap);
+        if (request !== imageRequest) return;
+        loadedImage = img;
+        renderLoadedImage();
       };
-      img.onerror = () => { statusEl.textContent = 'Failed to load image.'; };
+      const reportError = () => {
+        if (request === imageRequest) statusEl.textContent = 'Failed to load image.';
+      };
+      img.onerror = reportError;
 
       const reader = new FileReader();
-      reader.onload = (ev) => { img.src = ev.target.result; };
+      reader.onload = (ev) => { if (request === imageRequest) img.src = ev.target.result; };
+      reader.onerror = reportError;
       reader.readAsDataURL(file);
     });
 
     document.getElementById('quantizeBtn').addEventListener('click', () => {
       lastLevelMap = quantizeTo4LevelsAndGetMap();
       lastBW = null; // needs re-split
-      output.value = '';
+      invalidateConversion();
     });
 
     document.getElementById('splitBtn').addEventListener('click', () => {
       if (!lastLevelMap) lastLevelMap = quantizeTo4LevelsAndGetMap();
       lastBW = splitToTwoBW(lastLevelMap);
-      output.value = '';
+      invalidateConversion();
     });
 
     document.getElementById('convertBtn').addEventListener('click', () => {
@@ -798,3 +823,4 @@ ${toHexLines(bytes2)}
   </script>
 </body>
 </html>
+
